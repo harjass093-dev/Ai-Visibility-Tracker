@@ -1,0 +1,1 @@
+- [Orval zod codegen pitfalls](orval-zod-codegen.md) — avoid `format: email`/`format: uri` and extra query params on paths with a path param; both break typecheck.

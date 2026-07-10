@@ -87,7 +87,6 @@ paths:
           required: false
           schema:
             type: string
-            format: uri
       responses:
         "302":
           description: Redirect to the `returnTo` path on success (defaults to `/`) or `/api/login` on failure.
@@ -484,14 +483,7 @@ paths:
     get:
       tags: [runs]
       operationId: listBrandRuns
-      summary: List recent runs across all prompts for a brand
-      parameters:
-        - name: limit
-          in: query
-          required: false
-          schema:
-            type: integer
-            default: 20
+      summary: List recent runs across all prompts for a brand (most recent 20)
       responses:
         "200":
           description: List of runs
@@ -536,7 +528,6 @@ components:
           type: string
         email:
           type: [string, "null"]
-          format: email
         firstName:
           type: [string, "null"]
         lastName:
@@ -564,7 +555,6 @@ components:
         redirect_uri:
           type: string
           minLength: 1
-          format: uri
         state:
           type: string
           minLength: 1
