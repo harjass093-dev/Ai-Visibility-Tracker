@@ -10,6 +10,17 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: Auth
+    description: Browser and mobile authentication endpoints.
+  - name: brands
+    description: Brand management
+  - name: competitors
+    description: Competitor management
+  - name: prompts
+    description: Tracked prompts
+  - name: runs
+    description: AI visibility check runs
+
 paths:
   /healthz:
     get:
@@ -24,7 +35,490 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/user:
+    get:
+      tags: [Auth]
+      operationId: getCurrentAuthUser
+      summary: Get the currently authenticated user
+      parameters:
+        - $ref: "#/components/parameters/AuthorizationSessionHeader"
+        - $ref: "#/components/parameters/SessionCookie"
+      responses:
+        "200":
+          description: Auth status resolved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthUserEnvelope"
+  /login:
+    get:
+      tags: [Auth]
+      operationId: beginBrowserLogin
+      summary: Start the browser OIDC login flow
+      parameters:
+        - name: returnTo
+          in: query
+          required: false
+          description: Relative path to redirect to after login (must start with `/`). Defaults to `/`.
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect to the OIDC authorization endpoint.
+  /callback:
+    get:
+      tags: [Auth]
+      operationId: handleBrowserLoginCallback
+      summary: Complete the browser OIDC login flow
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: iss
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uri
+      responses:
+        "302":
+          description: Redirect to the `returnTo` path on success (defaults to `/`) or `/api/login` on failure.
+  /logout:
+    get:
+      tags: [Auth]
+      operationId: logoutBrowserSession
+      summary: Clear the session and begin OIDC logout
+      parameters:
+        - $ref: "#/components/parameters/AuthorizationSessionHeader"
+        - $ref: "#/components/parameters/SessionCookie"
+        - name: returnTo
+          in: query
+          required: false
+          schema:
+            type: string
+            default: /
+      responses:
+        "302":
+          description: Redirect to the OIDC provider logout URL with a post-logout redirect back to the validated `returnTo` path.
+  /mobile-auth/token-exchange:
+    post:
+      tags: [Auth]
+      operationId: exchangeMobileAuthorizationCode
+      summary: Exchange a mobile OIDC code for a session token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MobileTokenExchangeRequest"
+      responses:
+        "200":
+          description: Session created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MobileTokenExchangeSuccess"
+        "400":
+          description: Missing or invalid required fields.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Token did not contain usable claims.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Token exchange failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /mobile-auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logoutMobileSession
+      summary: Delete a mobile session token
+      parameters:
+        - $ref: "#/components/parameters/AuthorizationSessionHeader"
+      responses:
+        "200":
+          description: Logout processed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogoutSuccess"
+
+  /brands:
+    get:
+      tags: [brands]
+      operationId: listBrands
+      summary: List the current user's tracked brands
+      responses:
+        "200":
+          description: List of brands
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Brand"
+    post:
+      tags: [brands]
+      operationId: createBrand
+      summary: Create a new tracked brand
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BrandInput"
+      responses:
+        "201":
+          description: Created brand
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Brand"
+
+  /brands/{brandId}:
+    parameters:
+      - name: brandId
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      tags: [brands]
+      operationId: getBrand
+      summary: Get a single brand
+      responses:
+        "200":
+          description: Brand
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Brand"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    patch:
+      tags: [brands]
+      operationId: updateBrand
+      summary: Update a brand
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BrandUpdate"
+      responses:
+        "200":
+          description: Updated brand
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Brand"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    delete:
+      tags: [brands]
+      operationId: deleteBrand
+      summary: Delete a brand
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /brands/{brandId}/dashboard:
+    parameters:
+      - name: brandId
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      tags: [brands]
+      operationId: getBrandDashboard
+      summary: Get dashboard summary for a brand (mention stats + recent runs + competitor comparison)
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BrandDashboard"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /brands/{brandId}/competitors:
+    parameters:
+      - name: brandId
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      tags: [competitors]
+      operationId: listCompetitors
+      summary: List competitors for a brand
+      responses:
+        "200":
+          description: List of competitors
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Competitor"
+    post:
+      tags: [competitors]
+      operationId: createCompetitor
+      summary: Add a competitor to a brand
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompetitorInput"
+      responses:
+        "201":
+          description: Created competitor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Competitor"
+
+  /competitors/{competitorId}:
+    parameters:
+      - name: competitorId
+        in: path
+        required: true
+        schema:
+          type: integer
+    delete:
+      tags: [competitors]
+      operationId: deleteCompetitor
+      summary: Remove a competitor
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /brands/{brandId}/prompts:
+    parameters:
+      - name: brandId
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      tags: [prompts]
+      operationId: listPrompts
+      summary: List tracked prompts for a brand, with mention stats
+      responses:
+        "200":
+          description: List of prompts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PromptWithStats"
+    post:
+      tags: [prompts]
+      operationId: createPrompt
+      summary: Add a tracked prompt to a brand
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromptInput"
+      responses:
+        "201":
+          description: Created prompt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Prompt"
+
+  /prompts/{promptId}:
+    parameters:
+      - name: promptId
+        in: path
+        required: true
+        schema:
+          type: integer
+    delete:
+      tags: [prompts]
+      operationId: deletePrompt
+      summary: Remove a tracked prompt
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /prompts/{promptId}/runs:
+    parameters:
+      - name: promptId
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      tags: [runs]
+      operationId: listPromptRuns
+      summary: List recent runs for a single prompt
+      responses:
+        "200":
+          description: List of runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Run"
+
+  /prompts/{promptId}/check:
+    parameters:
+      - name: promptId
+        in: path
+        required: true
+        schema:
+          type: integer
+    post:
+      tags: [runs]
+      operationId: runPromptCheck
+      summary: Send a single prompt to the AI model now and record the result
+      responses:
+        "201":
+          description: Run recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "502":
+          description: AI provider request failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /brands/{brandId}/check-all:
+    parameters:
+      - name: brandId
+        in: path
+        required: true
+        schema:
+          type: integer
+    post:
+      tags: [runs]
+      operationId: runAllBrandChecks
+      summary: Run all of a brand's tracked prompts against the AI model now
+      responses:
+        "200":
+          description: All runs recorded
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Run"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /brands/{brandId}/runs:
+    parameters:
+      - name: brandId
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      tags: [runs]
+      operationId: listBrandRuns
+      summary: List recent runs across all prompts for a brand
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: List of runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RunWithPrompt"
+
 components:
+  parameters:
+    AuthorizationSessionHeader:
+      name: Authorization
+      in: header
+      required: false
+      description: Opaque session token — `Bearer <sid>`.
+      schema:
+        type: string
+    SessionCookie:
+      name: sid
+      in: cookie
+      required: false
+      description: Browser session cookie.
+      schema:
+        type: string
+
   schemas:
     HealthStatus:
       type: object
@@ -34,3 +528,245 @@ components:
       required:
         - status
 
+    AuthUser:
+      type: object
+      required: [id, email, firstName, lastName, profileImageUrl]
+      properties:
+        id:
+          type: string
+        email:
+          type: [string, "null"]
+          format: email
+        firstName:
+          type: [string, "null"]
+        lastName:
+          type: [string, "null"]
+        profileImageUrl:
+          type: [string, "null"]
+    AuthUserEnvelope:
+      type: object
+      required: [user]
+      properties:
+        user:
+          oneOf:
+            - $ref: "#/components/schemas/AuthUser"
+            - type: "null"
+    MobileTokenExchangeRequest:
+      type: object
+      required: [code, code_verifier, redirect_uri, state]
+      properties:
+        code:
+          type: string
+          minLength: 1
+        code_verifier:
+          type: string
+          minLength: 1
+        redirect_uri:
+          type: string
+          minLength: 1
+          format: uri
+        state:
+          type: string
+          minLength: 1
+        nonce:
+          type: string
+          minLength: 1
+    MobileTokenExchangeSuccess:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+    LogoutSuccess:
+      type: object
+      required: [success]
+      properties:
+        success:
+          type: boolean
+          const: true
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+
+    Brand:
+      type: object
+      required: [id, name, industry, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        industry:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+    BrandInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        industry:
+          type: string
+    BrandUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        industry:
+          type: string
+
+    Competitor:
+      type: object
+      required: [id, brandId, name, createdAt]
+      properties:
+        id:
+          type: integer
+        brandId:
+          type: integer
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    CompetitorInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+
+    Prompt:
+      type: object
+      required: [id, brandId, promptText, createdAt]
+      properties:
+        id:
+          type: integer
+        brandId:
+          type: integer
+        promptText:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    PromptInput:
+      type: object
+      required: [promptText]
+      properties:
+        promptText:
+          type: string
+          minLength: 1
+    PromptWithStats:
+      type: object
+      required: [id, brandId, promptText, createdAt, totalRuns, timesMentioned, mentionRate, lastRunAt]
+      properties:
+        id:
+          type: integer
+        brandId:
+          type: integer
+        promptText:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        totalRuns:
+          type: integer
+        timesMentioned:
+          type: integer
+        mentionRate:
+          type: ["number", "null"]
+        lastRunAt:
+          type: ["string", "null"]
+          format: date-time
+
+    Run:
+      type: object
+      required: [id, promptId, aiModel, brandMentioned, sentiment, competitorsMentioned, rawResponse, runAt]
+      properties:
+        id:
+          type: integer
+        promptId:
+          type: integer
+        aiModel:
+          type: string
+        brandMentioned:
+          type: boolean
+        sentiment:
+          type: string
+          enum: [positive, neutral, negative]
+        competitorsMentioned:
+          type: array
+          items:
+            type: string
+        rawResponse:
+          type: string
+        runAt:
+          type: string
+          format: date-time
+    RunWithPrompt:
+      type: object
+      required: [id, promptId, promptText, aiModel, brandMentioned, sentiment, competitorsMentioned, rawResponse, runAt]
+      properties:
+        id:
+          type: integer
+        promptId:
+          type: integer
+        promptText:
+          type: string
+        aiModel:
+          type: string
+        brandMentioned:
+          type: boolean
+        sentiment:
+          type: string
+          enum: [positive, neutral, negative]
+        competitorsMentioned:
+          type: array
+          items:
+            type: string
+        rawResponse:
+          type: string
+        runAt:
+          type: string
+          format: date-time
+
+    CompetitorStat:
+      type: object
+      required: [name, timesMentioned, mentionRate]
+      properties:
+        name:
+          type: string
+        timesMentioned:
+          type: integer
+        mentionRate:
+          type: number
+
+    BrandDashboard:
+      type: object
+      required: [brand, overallMentionRate, totalRuns, promptStats, competitorStats, recentRuns]
+      properties:
+        brand:
+          $ref: "#/components/schemas/Brand"
+        overallMentionRate:
+          type: ["number", "null"]
+        totalRuns:
+          type: integer
+        promptStats:
+          type: array
+          items:
+            $ref: "#/components/schemas/PromptWithStats"
+        competitorStats:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompetitorStat"
+        recentRuns:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunWithPrompt"
